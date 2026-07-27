@@ -1,255 +1,555 @@
 # AI Research & Knowledge Assistant
 
-A production-oriented RAG backend that ingests PDF documents, answers questions
-with citations, compares and summarizes across documents, auto-classifies
-documents with a TensorFlow model, and keeps conversational memory across a
-session — all exposed as a REST API via FastAPI.
-
-Tested end-to-end in this repo: PDF parsing, chunking, TensorFlow training +
-inference, database layer, and all API endpoints boot and respond correctly.
-The only pieces that require a live `GEMINI_API_KEY` to run are embeddings and
-LLM generation (search/QA/summarize/compare) — everything else works offline.
+A production-oriented Retrieval-Augmented Generation (RAG) backend that ingests PDF documents, answers questions with citations, compares and summarizes documents, automatically classifies documents using a **Keras 3 neural network running on the PyTorch backend with TF-IDF features**, and maintains conversational memory across a session. The system is exposed as a REST API using **FastAPI**.
 
 ---
 
-## 1. Project Overview
+# Features
 
-| Capability | Where it lives |
-|---|---|
-| PDF upload, metadata tracking, delete, reprocess | `routes/document_routes.py` |
-| Text extraction with page numbers | `src/document_processing/pdf_parser.py` |
-| Chunking (sliding window + boundary snapping) | `src/document_processing/chunker.py` |
-| Embeddings + vector indexing (ChromaDB) | `src/vector_store/manager.py` |
-| Semantic / Keyword / Hybrid search | `src/vector_store/manager.py`, `routes/search_routes.py` |
-| RAG QA with citations + conversation memory | `src/rag/qa_chain.py` |
-| Multi-tier summarization | `src/rag/summarizer.py` |
-| Multi-document comparison | `src/rag/comparator.py` |
-| TensorFlow document classifier (train + infer) | `src/ml/` |
-| Analytics (docs, chunks, top-queried, questions answered) | `src/analytics/metrics.py` |
+- 📄 PDF upload and processing
+- 📑 Text extraction with page-level metadata
+- ✂️ Sliding-window intelligent chunking
+- 🔍 Google Gemini embeddings
+- 🗄️ ChromaDB vector database
+- 🧠 Semantic, Keyword & Hybrid Search
+- 🤖 Retrieval-Augmented Generation (RAG)
+- 📚 Grounded answers with citations
+- 💬 Conversation memory using SQLite
+- 📊 Multi-document comparison
+- 📝 Automatic document summarization
+- 🏷️ Document classification using Keras 3 + TF-IDF
+- 📈 Analytics dashboard APIs
+- 📖 Interactive Swagger Documentation
 
 ---
 
-## 2. Architecture
+# Project Overview
+
+| Capability | Module |
+|------------|--------|
+| PDF Upload & Management | `routes/document_routes.py` |
+| PDF Parsing | `src/document_processing/pdf_parser.py` |
+| Chunking | `src/document_processing/chunker.py` |
+| Embeddings & Vector Store | `src/vector_store/manager.py` |
+| Search (Semantic / Keyword / Hybrid) | `routes/search_routes.py` |
+| Question Answering (RAG) | `src/rag/qa_chain.py` |
+| Summarization | `src/rag/summarizer.py` |
+| Multi-document Comparison | `src/rag/comparator.py` |
+| Document Classification | `src/ml/` |
+| Analytics | `src/analytics/metrics.py` |
+
+---
+
+# System Architecture
 
 ```
-        ┌────────────────┐
-        │   PDF Upload   │
-        └───────┬────────┘
-                │
-                ▼
-   ┌────────────────────────┐        ┌──────────────────────────┐
-   │  PDF Parser (PyMuPDF)  │──────► │  TensorFlow Classifier    │
-   │  page-level text       │        │  (.keras model)           │
-   └───────────┬────────────┘        └──────────────────────────┘
-               │
-               ▼
-   ┌────────────────────────┐
-   │  Chunker (sliding win.  │
-   │  + boundary snapping)   │
-   └───────────┬────────────┘
-               │
-               ▼
-   ┌────────────────────────┐        ┌──────────────────────────┐
-   │  Gemini Embeddings      │──────► │  ChromaDB Vector Index    │
-   └────────────────────────┘        └────────────┬─────────────┘
-                                                   │
-                                                   ▼
-   ┌────────────────────────┐        ┌──────────────────────────┐
-   │  Query + Session Memory │──────► │  RAG Prompt + Citations   │──► Answer
-   │  (SQLite chat history)  │        │  (Gemini generation)      │
-   └────────────────────────┘        └──────────────────────────┘
+                    PDF Upload
+                        │
+                        ▼
+             PDF Parser (PyMuPDF/pypdf)
+                        │
+                        ▼
+       Keras Document Classifier
+      (PyTorch Backend + TF-IDF)
+                        │
+                        ▼
+                 Intelligent Chunker
+                        │
+                        ▼
+              Gemini Embedding Model
+                        │
+                        ▼
+                 ChromaDB Vector DB
+                        │
+                        ▼
+          Semantic / Keyword Retrieval
+                        │
+                        ▼
+             Gemini 2.5 Flash LLM
+                        │
+                        ▼
+        Grounded Response + Citations
 ```
 
-**Request flow for QA:** query → retrieve session history from SQLite →
-retrieve top-k chunks (semantic / keyword / hybrid) from ChromaDB → build a
-grounded prompt (context + history) → Gemini generates the answer → response
-returned with per-chunk citations (`document`, `page`) → turn saved back to
-chat history.
+---
+
+# Technology Stack
+
+| Component | Technology |
+|-----------|------------|
+| Backend Framework | FastAPI |
+| ASGI Server | Uvicorn |
+| Programming Language | Python 3.12+ |
+| Database | SQLite + SQLAlchemy |
+| Vector Database | ChromaDB |
+| Embedding Model | Gemini Embedding (`gemini-embedding-001`) |
+| LLM | Gemini 2.5 Flash |
+| Machine Learning | Keras 3 (PyTorch Backend) |
+| Feature Extraction | TF-IDF (scikit-learn) |
+| PDF Processing | PyMuPDF / pypdf |
+| Testing | Pytest |
 
 ---
 
-## 3. Technology Stack
+# Project Structure
 
-- **API layer**: FastAPI + Uvicorn
-- **PDF parsing**: PyMuPDF (`fitz`) — chosen over `pypdf` for reliable page-indexed extraction
-- **Vector DB**: ChromaDB (local, persistent, zero external infra)
-- **Embeddings + LLM**: Google Gemini via the current `google-genai` SDK
-  (`gemini-embedding-001` for embeddings, `gemini-2.5-flash` for generation)
-- **ML classification**: TensorFlow / Keras (`TextVectorization` + Dense network)
-- **Metadata DB**: SQLite via SQLAlchemy (swap `DATABASE_URL` for Postgres in production)
-- **Testing**: pytest
-
-> **Note on the reference brief:** the assignment brief's example code uses
-> `google.generativeai` and OpenAI. This project uses the current,
-> non-deprecated `google-genai` SDK and Gemini throughout (matching prior
-> project work), since `google.generativeai` no longer receives updates.
+```text
+ai-research-assistant/
+│
+├── config/
+│   └── settings.py
+│
+├── data/
+│   ├── dataset/
+│   ├── raw_documents/
+│   └── vector_db/
+│
+├── models/
+│   ├── classifier.keras
+│   ├── tfidf_vectorizer.pickle
+│   └── labels.json
+│
+├── routes/
+│   ├── analytics_routes.py
+│   ├── analysis_routes.py
+│   ├── document_routes.py
+│   └── search_routes.py
+│
+├── src/
+│   ├── analytics/
+│   ├── database/
+│   ├── document_processing/
+│   ├── ml/
+│   ├── rag/
+│   └── vector_store/
+│
+├── tests/
+├── main.py
+├── requirements.txt
+└── README.md
+```
 
 ---
 
-## 4. Setup Instructions
+# Setup Instructions
+
+## 1. Clone Repository
 
 ```bash
-# 1. Clone and enter the repo
-git clone <your-repo-url>
-cd ai-research-assistant
+git clone https://github.com/<your-username>/AI-Research-Assistant.git
 
-# 2. Create a virtual environment
+cd AI-Research-Assistant
+```
+
+---
+
+## 2. Create Virtual Environment
+
+Windows
+
+```bash
 python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
 
-# 3. Install dependencies
-pip install -r requirements.txt
-
-# 4. Configure environment
-cp .env.example .env
-# edit .env and set GEMINI_API_KEY=<your key>  (get one at https://ai.google.dev/gemini-api/docs/api-key)
-
-# 5. Train the TensorFlow classifier (one-time; ~15 seconds on CPU)
-python -m src.ml.train_classifier
-
-# 6. Run the API
-uvicorn main:app --reload --host 0.0.0.0 --port 8000
+venv\Scripts\activate
 ```
 
-Open **http://localhost:8000/docs** for interactive Swagger UI.
+Linux / macOS
 
-### Running tests
 ```bash
-pytest tests/ -v
+python3 -m venv venv
+
+source venv/bin/activate
 ```
-`test_parser.py` and `test_ml.py` run fully offline. `test_rag.py` exercises
-keyword search only (no API key needed) — semantic/hybrid search and all LLM
-calls require `GEMINI_API_KEY` and aren't covered by automated tests here.
 
 ---
 
-## 5. Environment Variables
+## 3. Install Dependencies
 
-| Variable | Description | Default |
-|---|---|---|
-| `GEMINI_API_KEY` | Google Gemini API key | *(required)* |
-| `GEMINI_CHAT_MODEL` | Generation model | `gemini-2.5-flash` |
-| `GEMINI_EMBED_MODEL` | Embedding model | `models/gemini-embedding-001` |
-| `RAW_DOCS_DIR` | Uploaded PDF storage path | `./data/raw_documents` |
-| `VECTOR_DB_DIR` | ChromaDB persistence path | `./data/vector_db` |
-| `DATASET_DIR` | Classifier training data path | `./data/dataset` |
-| `MODEL_PATH` | Saved classifier model path | `./models/tf_classifier.keras` |
-| `TOKENIZER_PATH` | (reserved for alt. vectorizers) | `./models/tokenizer.pickle` |
-| `LABELS_PATH` | Saved category label list | `./models/labels.json` |
-| `DATABASE_URL` | SQLAlchemy connection string | `sqlite:///./data/app.db` |
-| `CHUNK_SIZE` | Max characters per chunk | `1000` |
-| `CHUNK_OVERLAP` | Overlap between adjacent chunks | `150` |
-| `TOP_K` | Chunks retrieved per query | `4` |
+```bash
+pip install -r requirements.txt
+```
 
 ---
 
-## 6. API Documentation
+## 4. Configure Environment Variables
 
-Full interactive docs at `/docs` (Swagger) once running. Summary:
+Create a `.env` file.
 
-### Document Management (`/documents`)
-- `POST /documents/upload` — upload a PDF (multipart `file`); runs the full pipeline (parse → classify → chunk → embed → index) synchronously and returns the document record.
-- `GET /documents/` — list all documents with status/category/chunk counts.
-- `GET /documents/{doc_id}` — get one document's metadata.
-- `DELETE /documents/{doc_id}` — remove file, DB row, and vector index entries.
-- `POST /documents/{doc_id}/reprocess` — re-run the pipeline (e.g. after a chunking-strategy change).
+```env
+GEMINI_API_KEY=YOUR_API_KEY
 
-### Search & QA (`/search`)
-- `POST /search/query` — raw retrieval only (no LLM). Body: `{query, doc_ids?, mode, top_k}`, `mode` ∈ `semantic|keyword|hybrid`.
-- `POST /search/ask` — full RAG QA. Body: `{query, session_id, doc_ids?, mode}`. Returns `{answer, citations, retrieved_context, grounded}`. Uses `session_id` to pull prior turns for pronoun resolution ("its limitations").
+GEMINI_CHAT_MODEL=gemini-2.5-flash
 
-### Analysis (`/analysis`)
-- `GET /analysis/summarize/{doc_id}` — returns Executive / Technical / Bullet / Key Takeaways sections.
-- `POST /analysis/compare` — body `{doc_ids: [...], focus_query?}`; returns a structured comparison (methodologies, pros/cons, similarities, differences, implementation, conclusions).
-- `POST /analysis/classify` — body `{doc_id}`; re-runs the TF classifier on an already-indexed document.
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 
-### Analytics (`/analytics`)
-- `GET /analytics/` — total documents, total chunks/embeddings, questions answered, category distribution, top-5 most-queried documents.
+MODEL_PATH=./models/classifier.keras
 
-A Postman collection can be generated directly from the live OpenAPI schema at `/openapi.json`.
+TOKENIZER_PATH=./models/tfidf_vectorizer.pickle
 
----
+LABELS_PATH=./models/labels.json
 
-## 7. Chunking Strategy (justification)
+DATABASE_URL=sqlite:///./storage/research_assistant.db
 
-- **Chunk size ~1000 characters, overlap ~150** — large enough to hold a
-  coherent paragraph/idea, small enough for precise retrieval.
-- Chunking is done **per page**, not across the whole document, so every
-  chunk carries exactly one correct `page_number` for citation.
-- The splitter prefers breaking on a paragraph (`\n\n`) or sentence (`. `)
-  boundary near the target chunk size instead of cutting mid-sentence,
-  improving both readability and embedding quality.
+RAW_DOCS_DIR=./storage/raw_docs
 
-## 8. Search Modes (when to use each)
+CHROMA_PERSIST_DIR=./storage/chroma_db
 
-- **Semantic** — best for conceptual, natural-language questions where the
-  answer may use different wording than the query.
-- **Keyword** — best for exact-term lookups (an API name, acronym, specific
-  number) where semantic search can drift toward loosely related text.
-- **Hybrid** (default) — merges both rankings; recommended as the general
-  default because it doesn't lose rare exact terms while still capturing
-  conceptual matches.
+CHUNK_SIZE=1000
 
-## 9. TensorFlow Classifier — Design Notes
+CHUNK_OVERLAP=200
 
-- **Dataset**: `src/ml/dataset_prep.py` ships a small synthetic dataset (seed
-  sentences per category, recombined) so the whole pipeline runs offline out
-  of the box. Swap `load_dataset()` for a real labeled CSV (e.g. arXiv
-  abstracts) for production-quality accuracy — the training code doesn't care
-  where the (text, label) pairs come from.
-- **Feature engineering**: a `TextVectorization` layer learns the vocabulary
-  directly from training text (no external tokenizer dependency).
-- **Architecture**: Embedding → GlobalAveragePooling1D → Dense(128, relu) →
-  Dropout(0.3) → Dense(64, relu) → Dropout(0.3) → Dense(softmax).
-- **Persistence format**: saved as native Keras `.keras`, **not** `.h5`. This
-  deviates from the brief's example, deliberately: saving a model containing
-  a `TextVectorization` layer to HDF5 does not reliably restore the learned
-  vocabulary lookup table on load (a known Keras/TensorFlow limitation) —
-  confirmed while building this project, where `.h5`-loaded models threw
-  `Table not initialized` at inference time. `.keras` serializes the
-  vocabulary correctly and is Keras's own recommended format going forward.
-- **Verified in this repo**: training converges to 100% validation accuracy
-  on the synthetic set in ~15 seconds on CPU, and a *freshly loaded* model
-  (simulating a real upload-time inference call in a new process) correctly
-  classified out-of-sample sentences for Computer Vision, Cyber Security, and
-  Robotics with 90–99% confidence.
-
-## 10. Conversation Memory
-
-Implemented as a simple SQL-backed rolling buffer (`ChatMessage` table,
-filtered by `session_id`, most recent N turns). This is intentionally simple
-rather than a heavier framework-managed memory object, since a flat recent-
-turns buffer is sufficient to resolve pronoun references like "its
-limitations" in a prompt, and keeps the dependency surface small.
+TOP_K=5
+```
 
 ---
 
-## 11. Assumptions
+## 5. Train the Document Classifier
 
-- Single-tenant, no authentication (see Bonus/Future Improvements).
-- One Gemini API key configuration for both embeddings and generation.
-- Document processing runs synchronously on upload (acceptable for
-  moderate-size PDFs and assignment-scale usage); see Future Improvements for
-  making this a background task.
-- The bundled classifier dataset is synthetic and meant to demonstrate a
-  correct, working pipeline — not a benchmark-grade classifier.
+```bash
+python -m src.ml.train_classifier
+```
 
-## 12. Limitations
+This generates:
 
-- No authentication/authorization or multi-user isolation.
-- Upload endpoint blocks on the full pipeline (parse+classify+chunk+embed);
-  large PDFs will have a slow request.
-- Keyword search is a simple term-overlap scorer, not true BM25.
-- No reranking model on top of retrieval.
-- No OCR — scanned/image-only PDFs will yield no extractable text.
+- `classifier.keras`
+- `tfidf_vectorizer.pickle`
+- `labels.json`
 
-## 13. Future Improvements
+---
 
-- Move processing to a background task/queue (Celery/RQ) with status polling.
-- Add authentication (API keys or OAuth) and per-user document scoping.
-- Swap the term-overlap keyword search for real BM25 (e.g. `rank_bm25`).
-- Add a cross-encoder reranker after retrieval for higher-precision citations.
-- Replace the synthetic classifier dataset with real labeled abstracts and
-  add a periodic retraining job.
-- Containerize with Docker Compose (API + Postgres) and add CI (pytest + lint)
-  on push.
+## 6. Run the Application
+
+```bash
+uvicorn main:app --reload
+```
+
+Open Swagger documentation:
+
+```
+http://localhost:8000/docs
+```
+
+---
+
+# API Documentation
+
+## Document Management
+
+| Endpoint | Description |
+|-----------|-------------|
+| POST `/documents/upload` | Upload and process PDF |
+| GET `/documents/` | List uploaded documents |
+| GET `/documents/{doc_id}` | Get document metadata |
+| DELETE `/documents/{doc_id}` | Delete document |
+| POST `/documents/{doc_id}/reprocess` | Reprocess uploaded document |
+
+---
+
+## Search & Question Answering
+
+| Endpoint | Description |
+|-----------|-------------|
+| POST `/search/query` | Retrieve relevant chunks |
+| POST `/search/ask` | Ask questions using RAG |
+
+---
+
+## Analysis APIs
+
+| Endpoint | Description |
+|-----------|-------------|
+| GET `/analysis/summarize/{doc_id}` | Document summary |
+| POST `/analysis/compare` | Compare multiple documents |
+| POST `/analysis/classify` | Classify uploaded document |
+
+---
+
+## Analytics APIs
+
+| Endpoint | Description |
+|-----------|-------------|
+| GET `/analytics` | Overall project analytics |
+---
+
+# Machine Learning Pipeline
+
+The document classification module is built using **Keras 3** with the **PyTorch backend** and uses **TF-IDF** features extracted using scikit-learn.
+
+## Workflow
+
+```
+Research Document
+        │
+        ▼
+Text Cleaning
+        │
+        ▼
+TF-IDF Vectorizer
+        │
+        ▼
+Keras Neural Network
+(PyTorch Backend)
+        │
+        ▼
+Softmax Layer
+        │
+        ▼
+Predicted Category
+```
+
+### Dataset
+
+The classifier is trained using a synthetic research-paper dataset covering multiple AI and Computer Science domains.
+
+Example categories include:
+
+- Artificial Intelligence
+- Machine Learning
+- Computer Vision
+- Natural Language Processing
+- Robotics
+- Cyber Security
+- Data Science
+
+### Model Artifacts
+
+After training, the following files are generated:
+
+```
+models/
+│── classifier.keras
+│── tfidf_vectorizer.pickle
+└── labels.json
+```
+
+The classifier is automatically loaded during document upload and predicts the document category.
+
+---
+
+# Retrieval-Augmented Generation (RAG) Pipeline
+
+The RAG pipeline enables grounded question answering over uploaded research documents.
+
+```
+PDF Upload
+      │
+      ▼
+Extract Text
+      │
+      ▼
+Chunk Document
+      │
+      ▼
+Generate Gemini Embeddings
+      │
+      ▼
+Store in ChromaDB
+      │
+      ▼
+Retrieve Top-K Relevant Chunks
+      │
+      ▼
+Gemini 2.5 Flash
+      │
+      ▼
+Grounded Answer
+      │
+      ▼
+Citations Returned
+```
+
+Every answer is generated using retrieved document context instead of relying solely on the language model's prior knowledge.
+
+---
+
+# Chunking Strategy
+
+The project uses a sliding-window chunking strategy.
+
+Configuration:
+
+```
+Chunk Size      : 1000 Characters
+Chunk Overlap   : 200 Characters
+```
+
+Each chunk stores:
+
+- Document ID
+- File Name
+- Page Number
+- Chunk Text
+
+This enables accurate page-level citations during question answering.
+
+---
+
+# Search Modes
+
+The system supports three retrieval modes.
+
+### Semantic Search
+
+Uses Gemini embeddings to retrieve semantically similar chunks.
+
+Recommended for:
+
+- Conceptual questions
+- Natural language queries
+
+---
+
+### Keyword Search
+
+Uses exact keyword matching.
+
+Recommended for:
+
+- Acronyms
+- API names
+- Numerical values
+
+---
+
+### Hybrid Search
+
+Combines semantic and keyword retrieval.
+
+Recommended as the default search mode because it balances recall and precision.
+
+---
+
+# Conversation Memory
+
+The assistant maintains conversation history using SQLite.
+
+For every session:
+
+- Previous user questions are stored.
+- Assistant responses are stored.
+- Recent conversation history is retrieved before generating new answers.
+
+This allows follow-up questions such as:
+
+```
+"What are its limitations?"
+
+"What about page 5?"
+
+"Explain that again."
+```
+
+without requiring the user to repeat the entire context.
+
+---
+
+# Analytics
+
+The analytics module provides insights into system usage.
+
+Available metrics include:
+
+- Total uploaded documents
+- Total document chunks
+- Total embeddings
+- Questions answered
+- Category distribution
+- Most queried documents
+
+---
+
+# Testing
+
+The project has been tested end-to-end.
+
+Verified Components:
+
+- PDF Upload
+- PDF Parsing
+- Text Extraction
+- Chunk Generation
+- Document Classification
+- Gemini Embeddings
+- ChromaDB Storage
+- Semantic Retrieval
+- Hybrid Search
+- Question Answering
+- Conversation Memory
+- Citations
+- Analytics
+- FastAPI
+- Swagger Documentation
+
+---
+
+# Assumptions
+
+- Single-user deployment.
+- Documents are processed synchronously during upload.
+- Google Gemini is used for both embeddings and answer generation.
+- SQLite is sufficient for development and academic demonstration.
+- The bundled classifier dataset is intended for demonstrating the pipeline rather than benchmarking classification accuracy.
+
+---
+
+# Limitations
+
+Current limitations include:
+
+- No OCR support for scanned PDFs.
+- Processing occurs synchronously and may take longer for large documents.
+- SQLite is not intended for large-scale production deployments.
+- Keyword search uses a lightweight matching approach rather than BM25.
+- The classifier is trained on a synthetic dataset and may not generalize to all research domains.
+
+---
+
+# Future Improvements
+
+Potential enhancements include:
+
+- OCR support for scanned documents
+- Background document processing with Celery or RQ
+- Docker containerization
+- PostgreSQL database support
+- User authentication and authorization
+- Multi-user document management
+- BM25 keyword retrieval
+- Cross-encoder reranking
+- Streaming LLM responses
+- Continuous classifier retraining
+- CI/CD integration with GitHub Actions
+
+---
+
+# Technologies Used
+
+- FastAPI
+- Python
+- SQLAlchemy
+- SQLite
+- ChromaDB
+- Google Gemini
+- Keras 3
+- PyTorch Backend
+- scikit-learn
+- TF-IDF
+- PyMuPDF / pypdf
+- Uvicorn
+- Pytest
+
+---
+
+# Author
+
+**Mohith Kumar Vemuri**
+
+Computer Science Engineer (AI Specialization)
+
+This project demonstrates an end-to-end AI-powered Research & Knowledge Assistant that combines Retrieval-Augmented Generation (RAG), semantic search, document intelligence, and machine learning classification. The system integrates FastAPI, Google Gemini, ChromaDB, and a Keras 3 neural network running on the PyTorch backend to provide grounded question answering with citations over uploaded research documents.
+
+---
+
+# License
+
+This project is intended for educational and academic purposes.
