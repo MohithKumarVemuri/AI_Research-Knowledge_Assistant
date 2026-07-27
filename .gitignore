@@ -1,37 +1,54 @@
+# =========================
 # Python
+# =========================
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual Environment
-.venv/
+# =========================
+# Virtual Environments
+# =========================
 venv/
+.venv/
 env/
 
-# Environment variables
+# =========================
+# Environment Variables
+# =========================
 .env
 
-# IDE
+# =========================
+# IDEs
+# =========================
 .vscode/
 .idea/
 
-# Database
+# =========================
+# Databases
+# =========================
 *.db
 *.sqlite3
 
-# ChromaDB
-storage/chroma_db/
+# =========================
+# Runtime Generated Data
+# =========================
+data/raw_documents/
+data/vector_db/
+uploads/
 
-# Uploaded documents
-storage/raw_docs/
-
-# Python cache
+# =========================
+# Python Cache
+# =========================
 .pytest_cache/
 .mypy_cache/
 
+# =========================
 # Logs
+# =========================
 *.log
 
-# OS
+# =========================
+# OS Files
+# =========================
 .DS_Store
 Thumbs.db
